@@ -581,40 +581,60 @@ impl<K: Key, V, S: hash::BuildHasher> SparseSecondaryMap<K, V, S> {
     /// assert_eq!(sec[kb], "butter");
     /// ```
     pub fn get_disjoint_mut<const N: usize>(&mut self, keys: [K; N]) -> Option<[&mut V; N]> {
-        let mut ptrs: [MaybeUninit<*mut V>; N] = [(); N].map(|_| MaybeUninit::uninit());
+        // We keep raw pointers to the slots instead of calling `get_mut` again
+        // to undo the versions. A second `get_mut` on a slot would invalidate
+        // the pointers we already took into it under Stacked Borrows.
+        let mut slots: [*mut Slot<V>; N] = [core::ptr::null_mut(); N];
         let mut i = 0;
+        let mut dup: *mut Slot<V> = core::ptr::null_mut();
         while i < N {
             let kd = keys[i].data();
 
             match self.slots.get_mut(&kd.idx) {
-                Some(Slot { version, value }) if *version == kd.version.get() => {
+                Some(slot) if slot.version == kd.version.get() => {
                     // This key is valid, and the slot is occupied. Temporarily
                     // make the version even so duplicate keys would show up as
                     // invalid, since keys always have an odd version. This
                     // gives us a linear time disjointness check.
-                    ptrs[i] = MaybeUninit::new(&mut *value);
-                    *version ^= 1;
+                    slot.version ^= 1;
+                    slots[i] = slot;
                 },
 
-                _ => break,
+                Some(slot) => {
+                    // Either a stale key or a duplicate of an earlier key
+                    // (whose version we made even above). If it is a
+                    // duplicate, this `get_mut` created a new unique borrow of
+                    // a slot we already hold a pointer to, which invalidates
+                    // that earlier pointer under Stacked Borrows. Keep the
+                    // fresh one so the undo below can use it instead.
+                    dup = slot;
+                    break;
+                },
+
+                None => break,
             }
 
             i += 1;
         }
 
         // Undo temporary even versions.
-        for k in &keys[0..i] {
-            match self.slots.get_mut(&k.data().idx) {
-                Some(Slot { version, .. }) => {
-                    *version ^= 1;
-                },
-                _ => unsafe { core::hint::unreachable_unchecked() },
+        for slot in &mut slots[0..i] {
+            // Only the earlier pointer to a duplicated slot has the same
+            // address as `dup`; every other pointer is left as it is.
+            if core::ptr::eq(*slot, dup) {
+                *slot = dup;
             }
+            // SAFETY: each pointer came from `get_mut` on a distinct slot (or
+            // was just replaced by the newest one), and no insert or remove
+            // happens during this call, so the slots have not moved. We hold
+            // `&mut self`, so nothing else can access them.
+            unsafe { (**slot).version ^= 1 };
         }
 
         if i == N {
             // All were valid and disjoint.
-            Some(unsafe { core::mem::transmute_copy::<_, [&mut V; N]>(&ptrs) })
+            // SAFETY: the slots are distinct, so the references don't alias.
+            Some(slots.map(|slot| unsafe { &mut (*slot).value }))
         } else {
             None
         }
@@ -1629,6 +1649,26 @@ mod tests {
             .map(|(k, &v)| (k, v))
             .collect::<FastSparseSecondaryMap<_, _>>();
         assert_eq!(sec, sec2);
+    }
+
+    #[test]
+    fn disjoint_duplicate_restores_versions() {
+        // Intended to be run with miri. A duplicate key that is not adjacent
+        // to its first use must return None and leave the map usable.
+        let mut sm = SlotMap::new();
+        let (ka, kb, kc) = (sm.insert(()), sm.insert(()), sm.insert(()));
+        let mut sec = SparseSecondaryMap::new();
+        sec.insert(ka, 1);
+        sec.insert(kb, 2);
+        sec.insert(kc, 3);
+
+        assert_eq!(sec.get_disjoint_mut([kb, ka, kb]), None);
+
+        let [a, b, c] = sec.get_disjoint_mut([ka, kb, kc]).unwrap();
+        *a += 10;
+        *b += 20;
+        *c += 30;
+        assert_eq!((sec[ka], sec[kb], sec[kc]), (11, 22, 33));
     }
 
     #[test]

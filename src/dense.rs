@@ -105,7 +105,7 @@ impl<K: Key, V> DenseSlotMap<K, V> {
         // We don't actually use the sentinel for anything currently, but
         // HopSlotMap does, and if we want keys to remain valid through
         // conversion we have to have one as well.
-        let mut slots = Vec::with_capacity(capacity + 1);
+        let mut slots = Vec::with_capacity(capacity.checked_add(1).expect("capacity overflow"));
         slots.push(Slot {
             idx_or_free: 0,
             version: 0,
@@ -1640,5 +1640,11 @@ mod tests {
         de.insert(1);
         de.insert(2);
         assert_eq!(de.len(), 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "capacity overflow")]
+    fn with_capacity_overflow() {
+        let _ = DenseSlotMap::<DefaultKey, i32>::with_capacity_and_key(usize::MAX);
     }
 }

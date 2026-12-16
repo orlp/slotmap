@@ -220,7 +220,7 @@ impl<K: Key, V> HopSlotMap<K, V> {
     /// ```
     pub fn with_capacity_and_key(capacity: usize) -> Self {
         // Create slots with sentinel at index 0.
-        let mut slots = Vec::with_capacity(capacity + 1);
+        let mut slots = Vec::with_capacity(capacity.checked_add(1).expect("capacity overflow"));
         slots.push(Slot {
             u: SlotUnion {
                 free: FreeListEntry {
@@ -1739,5 +1739,11 @@ mod tests {
         de.insert(1);
         de.insert(2);
         assert_eq!(de.len(), 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "capacity overflow")]
+    fn with_capacity_overflow() {
+        let _ = HopSlotMap::<DefaultKey, i32>::with_capacity_and_key(usize::MAX);
     }
 }

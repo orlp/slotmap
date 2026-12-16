@@ -150,7 +150,7 @@ impl<K: Key, V> SecondaryMap<K, V> {
     /// let mut sec: SecondaryMap<DefaultKey, i32> = SecondaryMap::with_capacity(sm.capacity());
     /// ```
     pub fn with_capacity(capacity: usize) -> Self {
-        let mut slots = Vec::with_capacity(capacity + 1); // Sentinel.
+        let mut slots = Vec::with_capacity(capacity.checked_add(1).expect("capacity overflow")); // Sentinel.
         slots.push(Slot::new_vacant());
         Self {
             slots,
@@ -1795,5 +1795,11 @@ mod tests {
             hmv.sort();
             secv == hmv
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "capacity overflow")]
+    fn with_capacity_overflow() {
+        let _ = SecondaryMap::<DefaultKey, i32>::with_capacity(usize::MAX);
     }
 }

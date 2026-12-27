@@ -454,7 +454,9 @@ impl<K: Key, V> SlotMap<K, V> {
             return Ok(kd.into());
         }
 
-        if self.slots.len() >= u32::MAX as usize {
+        // Reserve u32::MAX as the detached-slot sentinel so free_head (and any
+        // next_free stored in a freed slot) can never equal u32::MAX.
+        if self.slots.len() >= (u32::MAX - 1) as usize {
             panic!("SlotMap is full");
         }
 
@@ -1654,5 +1656,22 @@ mod tests {
         de.insert(1);
         de.insert(2);
         assert_eq!(de.len(), 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "key is not detached")]
+    fn reattach_removed_slot_panics() {
+        let mut sm = SlotMap::new();
+        let k = sm.insert(42);
+        assert_eq!(sm.remove(k), Some(42));
+        sm.reattach(k, 100);
+    }
+
+    #[test]
+    #[should_panic(expected = "key is not detached")]
+    fn reattach_sentinel_slot_panics() {
+        let mut sm: SlotMap<DefaultKey, i32> = SlotMap::new();
+        let forged: DefaultKey = KeyData::from_ffi((u32::MAX as u64) << 32).into();
+        sm.reattach(forged, 100);
     }
 }

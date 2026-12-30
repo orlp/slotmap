@@ -225,7 +225,7 @@ impl<K: Key, V> SecondaryMap<K, V> {
     /// assert!(sec.capacity() >= 1000);
     /// ```
     pub fn set_capacity(&mut self, new_capacity: usize) {
-        let new_capacity = new_capacity + 1; // Sentinel.
+        let new_capacity = new_capacity.checked_add(1).expect("capacity overflow"); // Sentinel.
         if new_capacity > self.slots.capacity() {
             let needed = new_capacity - self.slots.len();
             self.slots.reserve(needed);
@@ -1795,5 +1795,12 @@ mod tests {
             hmv.sort();
             secv == hmv
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "capacity overflow")]
+    fn set_capacity_max_panics() {
+        let mut sec: SecondaryMap<DefaultKey, u32> = SecondaryMap::with_capacity(10);
+        sec.set_capacity(usize::MAX);
     }
 }

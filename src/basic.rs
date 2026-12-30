@@ -345,7 +345,7 @@ impl<K: Key, V> SlotMap<K, V> {
     /// ```
     pub fn shrink_to(&mut self, min_capacity: usize) {
         // One slot is reserved for the sentinel.
-        self.slots.shrink_to(min_capacity + 1);
+        self.slots.shrink_to(min_capacity.saturating_add(1));
     }
 
     /// Returns [`true`] if the slot map contains `key`.

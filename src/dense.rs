@@ -256,7 +256,7 @@ impl<K: Key, V> DenseSlotMap<K, V> {
         self.keys.shrink_to(min_capacity);
         self.values.shrink_to(min_capacity);
         // One slot is reserved for the sentinel.
-        self.slots.shrink_to(min_capacity + 1);
+        self.slots.shrink_to(min_capacity.saturating_add(1));
     }
 
     /// Returns [`true`] if the slot map contains `key`.

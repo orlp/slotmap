@@ -250,7 +250,10 @@ impl<K: Key, V> SecondaryMap<K, V> {
     /// assert!(sec.capacity() >= 1000);
     /// ```
     pub fn try_set_capacity(&mut self, new_capacity: usize) -> Result<(), TryReserveError> {
-        let new_capacity = new_capacity + 1; // Sentinel.
+        let Some(new_capacity) = new_capacity.checked_add(1) else {
+            // Sentinel would overflow; let Vec report the capacity error.
+            return self.slots.try_reserve(usize::MAX);
+        };
         if new_capacity > self.slots.capacity() {
             let needed = new_capacity - self.slots.len();
             self.slots.try_reserve(needed)
@@ -296,7 +299,7 @@ impl<K: Key, V> SecondaryMap<K, V> {
     /// ```
     pub fn shrink_to(&mut self, min_capacity: usize) {
         // One slot is reserved for the sentinel.
-        self.slots.shrink_to(min_capacity + 1);
+        self.slots.shrink_to(min_capacity.saturating_add(1));
     }
 
     /// Returns [`true`] if the secondary map contains `key`.
@@ -1795,5 +1798,17 @@ mod tests {
             hmv.sort();
             secv == hmv
         }
+    }
+
+    #[test]
+    fn shrink_to_max_is_noop() {
+        let mut sm: SlotMap<DefaultKey, u32> = SlotMap::with_capacity(10);
+        sm.insert(1);
+        sm.shrink_to(usize::MAX);
+        assert!(sm.capacity() >= 10);
+        let mut sec: SecondaryMap<DefaultKey, u32> = SecondaryMap::with_capacity(10);
+        sec.shrink_to(usize::MAX);
+        assert!(sec.capacity() >= 10);
+        assert!(sec.try_set_capacity(usize::MAX).is_err());
     }
 }
